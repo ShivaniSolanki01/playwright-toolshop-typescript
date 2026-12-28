@@ -1,0 +1,73 @@
+name: Playwright UI and API Tests
+
+on:
+  push:
+    branches: [main]
+
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: UI and API Automation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check TypeScript compilation
+        run: npm run typecheck
+
+      - name: Install Playwright browsers
+        if: github.event_name != 'pull_request'
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run UI and API tests
+        if: github.event_name != 'pull_request'
+        env:
+          TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+          TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/results.json
+        run: npm test -- --reporter=json --quiet
+
+      - name: Generate test execution summary
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          REPORT="$RUNNER_TEMP/results.json"
+
+          if [ -f "$REPORT" ]; then
+            {
+              echo "## Playwright Test Results"
+              echo ""
+              echo "| Result | Count |"
+              echo "|--------|------:|"
+              jq -r '
+                .stats |
+                "| Passed | \(.expected) |",
+                "| Failed | \(.unexpected) |",
+                "| Flaky | \(.flaky) |",
+                "| Skipped | \(.skipped) |",
+                "| Total | \(.expected + .unexpected + .flaky + .skipped) |"
+              ' "$REPORT"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Test results are unavailable." >> "$GITHUB_STEP_SUMMARY"
+          fi

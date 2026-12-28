@@ -1,0 +1,36 @@
+{
+  "name": "playwright.toolshop.typescript",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cross-browser UI and REST API test automation framework for Toolshop using Playwright and TypeScript.",
+  "author": "Shivani Solanki",
+  "license": "ISC",
+  "type": "commonjs",
+  "keywords": [
+    "playwright",
+    "typescript",
+    "test-automation",
+    "api-testing",
+    "cross-browser-testing",
+    "end-to-end-testing",
+    "page-object-model"
+  ],
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --project=ui --project=firefox --project=webkit",
+    "test:api": "playwright test --project=api",
+    "test:smoke": "playwright test --project=ui --project=firefox --project=webkit --grep @smoke",
+    "test:chromium": "playwright test --project=ui",
+    "test:firefox": "playwright test --project=firefox",
+    "test:webkit": "playwright test --project=webkit",
+    "test:headed": "playwright test --project=ui --headed",
+    "test:debug": "playwright test --project=ui --debug",
+    "typecheck": "tsc --noEmit",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
