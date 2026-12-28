@@ -45,6 +45,7 @@ jobs:
         run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Run UI and API tests
+        id: tests
         if: github.event_name != 'pull_request'
         env:
           TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
@@ -56,18 +57,25 @@ jobs:
             exit 1
           fi
 
-          echo "Starting Playwright UI and API tests..."
-
           npm test -- --reporter=json --quiet > "$RUNNER_TEMP/playwright.log" 2>&1
 
+      # Temporary diagnostic traces for private repositories
+      - name: Upload registration failure traces
+        if: failure() && steps.tests.outcome == 'failure' && github.event.repository.private == true
+        uses: actions/upload-artifact@v5
+        with:
+          name: registration-failure-traces
+          path: test-results/register-*/trace.zip
+          retention-days: 1
+          if-no-files-found: warn
+
       - name: Generate test execution summary
-        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        if: "!cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')"
         run: |
           REPORT="$RUNNER_TEMP/results.json"
 
           if [ ! -s "$REPORT" ]; then
-            echo "Test results are unavailable." >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::Playwright JSON report was not generated."
+            echo "No Playwright report. Check the test step." >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
@@ -75,7 +83,7 @@ jobs:
             echo "## Playwright Test Results"
             echo ""
             echo "| Result | Count |"
-            echo "|--------|------:|"
+            echo "|---|---:|"
 
             jq -r '
               .stats |
@@ -86,48 +94,31 @@ jobs:
               "| Total | \(.expected + .unexpected + .flaky + .skipped) |"
             ' "$REPORT"
 
-            echo ""
-            echo "## Failed and Flaky Tests"
-            echo ""
-
             if jq -e '.stats.unexpected + .stats.flaky > 0' "$REPORT" > /dev/null; then
-
-              echo "| Project | Test Name | File | Status |"
-              echo "|---------|-----------|------|--------|"
-
-              jq -r '
-                .. | objects |
-                .specs[]? as $spec |
-                $spec.tests[] |
-                select(.status == "unexpected" or .status == "flaky") |
-                "| \(.projectName) | \($spec.title) | \($spec.file):\($spec.line) | \(.status) |"
-              ' "$REPORT"
 
               echo ""
               echo "## Failure Diagnostics"
               echo ""
-              echo "| Project | Test Name | Error Location | Action | Result |"
-              echo "|---------|-----------|----------------|--------|--------|"
+              echo "| Project | Test | Status | Location | Action |"
+              echo "|---|---|---|---|---|"
 
               jq -r '
                 def action:
                   gsub("\u001b\\[[0-9;]*m"; "") |
-                  ([scan("toHaveURL|toHaveValue|toHaveText|toContainText|toBeVisible|toBeEnabled|toBeDisabled|toBeHidden|toHaveCount|toBe|locator\\.click|locator\\.fill|locator\\.selectOption|page\\.goto")] | first // "Unknown");
+                  ([scan("toBeAttached|toBeVisible|toBeHidden|toBeEnabled|toBeDisabled|toHaveURL|toHaveValue|toHaveText|toContainText|toHaveCount|toBe\\b|locator\\.click|locator\\.fill|page\\.goto")] | first // "Unknown");
 
                 .. | objects |
                 .specs[]? as $spec |
                 $spec.tests[] |
                 select(.status == "unexpected" or .status == "flaky") |
                 ([.results[] |
-                  select(.status != "passed" and .status != "skipped")]
+                  select(.status == "failed" or .status == "timedOut")]
                   | last) as $r |
                 ($r.error // $r.errors[0] // {}) as $e |
                 ($e.location // $spec) as $loc |
-                "| \(.projectName) | \($spec.title) | \($loc.file | split("/") | last):\($loc.line) | \(($e.message // "") | action) | \($r.status) |"
+                "| \(.projectName) | \($spec.title) | \(.status) | \($loc.file | split("/") | last):\($loc.line) | \(($e.message // "") | action) |"
               ' "$REPORT"
 
-            else
-              echo "All tests completed without failed or flaky results."
             fi
 
           } >> "$GITHUB_STEP_SUMMARY"
