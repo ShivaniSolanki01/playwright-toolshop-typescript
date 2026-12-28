@@ -223,7 +223,7 @@ Tests run sequentially to reduce concurrent interactions with the shared demo en
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/solankishivani88-sketch/playwright-toolshop-typescript.git
+git clone https://github.com/ShivaniSolanki01/playwright-toolshop-typescript.git
 cd playwright-toolshop-typescript
 ```
 
@@ -412,4 +412,4 @@ The detailed test scope, risk assessment, execution approach, test data manageme
 
 QA Test Analyst | Test Automation
 
-[GitHub](https://github.com/solankishivani88-sketch)
+[GitHub](https://github.com/ShivaniSolanki01)
