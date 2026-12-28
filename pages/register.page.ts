@@ -98,9 +98,13 @@ export class RegisterPage {
             /\/auth\/login\/?(?:[?#].*)?$/
         );
 
-        await expect(
-            this.page.getByTestId('login-submit')
-        ).toBeVisible();
+        const loginButton = this.page.getByTestId('login-submit');
+
+        await expect(loginButton).toBeAttached({
+            timeout: 10000,
+        });
+
+        await expect(loginButton).toBeVisible();
     }
 
     // Verify duplicate email validation
