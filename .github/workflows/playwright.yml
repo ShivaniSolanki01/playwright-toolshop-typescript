@@ -46,28 +46,58 @@ jobs:
           TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/results.json
-        run: npm test -- --reporter=json --quiet
+        run: |
+          if [ -z "$TEST_USER_EMAIL" ] || [ -z "$TEST_USER_PASSWORD" ]; then
+            echo "::error::Required GitHub test secrets are missing."
+            exit 1
+          fi
+
+          npm test -- --reporter=json --quiet
 
       - name: Generate test execution summary
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
         run: |
           REPORT="$RUNNER_TEMP/results.json"
 
-          if [ -f "$REPORT" ]; then
-            {
-              echo "## Playwright Test Results"
-              echo ""
-              echo "| Result | Count |"
-              echo "|--------|------:|"
-              jq -r '
-                .stats |
-                "| Passed | \(.expected) |",
-                "| Failed | \(.unexpected) |",
-                "| Flaky | \(.flaky) |",
-                "| Skipped | \(.skipped) |",
-                "| Total | \(.expected + .unexpected + .flaky + .skipped) |"
-              ' "$REPORT"
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
+          if [ ! -s "$REPORT" ]; then
             echo "Test results are unavailable." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
+
+          {
+            echo "## Playwright Test Results"
+            echo ""
+            echo "| Result | Count |"
+            echo "|--------|------:|"
+
+            jq -r '
+              .stats |
+              "| Passed | \(.expected) |",
+              "| Failed | \(.unexpected) |",
+              "| Flaky | \(.flaky) |",
+              "| Skipped | \(.skipped) |",
+              "| Total | \(.expected + .unexpected + .flaky + .skipped) |"
+            ' "$REPORT"
+
+            echo ""
+            echo "## Failed and Flaky Tests"
+            echo ""
+
+            if jq -e '.stats.unexpected + .stats.flaky > 0' "$REPORT" > /dev/null; then
+
+              echo "| Project | Test Name | File | Status |"
+              echo "|---------|-----------|------|--------|"
+
+              jq -r '
+                .. | objects | select(has("specs")) |
+                .specs[] as $spec |
+                $spec.tests[] |
+                select(.status == "unexpected" or .status == "flaky") |
+                "| \(.projectName) | \($spec.title) | \($spec.file):\($spec.line) | \(.status) |"
+              ' "$REPORT"
+
+            else
+              echo "No failed or flaky tests."
+            fi
+
+          } >> "$GITHUB_STEP_SUMMARY"
