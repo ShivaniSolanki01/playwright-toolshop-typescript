@@ -25,7 +25,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["Typecheck"]' || '["Public", "Registration"]') }}
+        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["Typecheck"]' || '["Public","Registration"]') }}
+
+    defaults:
+      run:
+        shell: bash
 
     steps:
       - name: Checkout repository
@@ -49,8 +53,16 @@ jobs:
         if: matrix.suite != 'Typecheck'
         run: npx playwright install --with-deps chromium firefox webkit
 
-      # Start an isolated application for registration testing
+      # Enable ARM64 containers on the AMD64 GitHub runner
+      - name: Enable ARM64 emulation
+        if: matrix.suite == 'Registration'
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm64
+
+      # Start an isolated Toolshop application
       - name: Start isolated Toolshop environment
+        id: toolshop
         if: matrix.suite == 'Registration'
         working-directory: ${{ runner.temp }}
         run: |
@@ -85,6 +97,8 @@ jobs:
 
             web:
               image: testsmith/practice-software-testing-web
+              platform: linux/arm64
+
               ports:
                 - "127.0.0.1:8091:80"
 
@@ -93,45 +107,72 @@ jobs:
 
             angular-ui:
               image: testsmith/practice-software-testing-sprint5-ui
+
               ports:
                 - "127.0.0.1:4200:4200"
 
               command: bash -c "ng serve --host 0.0.0.0 --port 4200"
           COMPOSE
 
+          echo "Validating Docker Compose configuration"
+          docker compose config --quiet
+
+          echo "Starting Toolshop containers"
           docker compose up -d
 
+          echo "Initialising the test database"
           docker compose exec -T laravel-api php artisan migrate --seed --force
+
+          echo "Checking container status"
+          docker compose ps -a
+
+          check_endpoint() {
+            local service="$1"
+            local url="$2"
+            local output="$3"
+
+            for attempt in {1..40}; do
+
+              if ! docker compose ps --status running --services | grep -Fxq "$service"; then
+                echo "::error::Container $service is not running."
+                return 1
+              fi
+
+              if curl -fsS --max-time 5 "$url" -o "$output"; then
+                echo "$service is ready."
+                return 0
+              fi
+
+              echo "Waiting for $service - attempt $attempt of 40"
+              sleep 3
+            done
+
+            echo "::error::$url did not become ready."
+            return 1
+          }
 
           echo "Checking Toolshop API readiness"
 
-          curl -fsS \
-            --retry 30 \
-            --retry-connrefused \
-            --retry-delay 3 \
-            --max-time 10 \
-            http://localhost:8091/products |
-            jq -e '.data | length > 0'
+          check_endpoint web http://127.0.0.1:8091/products products.json
+
+          jq -e '.data | length > 0' products.json
 
           echo "Checking Toolshop UI readiness"
 
-          curl -fsS \
-            --retry 40 \
-            --retry-connrefused \
-            --retry-delay 3 \
-            --max-time 10 \
-            http://localhost:4200/auth/register \
-            -o /dev/null
+          check_endpoint angular-ui http://127.0.0.1:4200/auth/register /dev/null
+
+          echo "Toolshop environment is ready for testing."
 
       # Execute 40 public UI and API tests
       - name: Run public UI and API tests
+        id: public
         if: matrix.suite == 'Public'
         env:
           TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/results.json
         run: |
-          if [ -z "$TEST_USER_EMAIL" ] || [ -z "$TEST_USER_PASSWORD" ]; then
+          if [[ -z "$TEST_USER_EMAIL" || -z "$TEST_USER_PASSWORD" ]]; then
             echo "::error::Required GitHub test secrets are missing."
             exit 1
           fi
@@ -140,22 +181,79 @@ jobs:
 
       # Execute four registration tests
       - name: Run registration tests
+        id: registration
         if: matrix.suite == 'Registration'
         env:
           TOOLSHOP_ISOLATED: '1'
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/results.json
         run: npm test -- tests/register.spec.ts --reporter=json --quiet
 
-      # Generate test results and failure diagnostics
+      # Collect Docker diagnostics if registration fails
+      - name: Container failure diagnostics
+        if: failure() && matrix.suite == 'Registration'
+        working-directory: ${{ runner.temp }}
+        run: |
+          echo "Runner architecture"
+          uname -m
+
+          echo "Docker Compose version"
+          docker compose version
+
+          echo "QEMU ARM64 configuration"
+          cat /proc/sys/fs/binfmt_misc/qemu-aarch64 || true
+
+          if [[ -f compose.yaml ]]; then
+
+            echo "Container status"
+            docker compose ps -a || true
+
+            echo "Web server port mapping"
+            docker compose port web 80 || true
+
+            echo "Container architecture and exit details"
+
+            for id in $(docker compose ps -aq); do
+
+              docker inspect \
+                --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' \
+                "$id" || true
+
+              docker image inspect \
+                --format '{{.Os}}/{{.Architecture}}' \
+                "$(docker inspect -f '{{.Image}}' "$id")" || true
+
+            done
+
+            if [[ "${{ steps.toolshop.outcome }}" == "failure" ]]; then
+
+              echo "Web server logs"
+              docker compose logs --no-color --tail 50 web || true
+
+              echo "Laravel API logs"
+              docker compose logs --no-color --tail 50 laravel-api || true
+
+              echo "Database logs"
+              docker compose logs --no-color --tail 50 mariadb || true
+
+              echo "Angular UI logs"
+              docker compose logs --no-color --tail 50 angular-ui || true
+
+            fi
+          fi
+
+      # Generate execution summary only when tests have run
       - name: Generate test execution summary
-        if: ${{ !cancelled() && matrix.suite != 'Typecheck' }}
+        if: >-
+          ${{ !cancelled() &&
+          (contains(fromJSON('["success","failure"]'), steps.public.outcome) ||
+           contains(fromJSON('["success","failure"]'), steps.registration.outcome)) }}
         env:
           EXPECTED: ${{ matrix.suite == 'Registration' && '4' || '40' }}
         run: |
           REPORT="$RUNNER_TEMP/results.json"
 
-          if [ ! -s "$REPORT" ]; then
-            echo "::error::Test results unavailable. Check the first failed step."
+          if [[ ! -s "$REPORT" ]]; then
+            echo "::error::Test step ran without producing a JSON report."
             exit 1
           fi
 
@@ -216,6 +314,7 @@ jobs:
 
           } >> "$GITHUB_STEP_SUMMARY"
 
+          # Verify expected execution count
           jq -e --argjson n "$EXPECTED" '
             .stats |
             (
@@ -225,10 +324,11 @@ jobs:
             )
           ' "$REPORT"
 
+      # Remove temporary containers and database
       - name: Stop isolated Toolshop environment
-        if: ${{ always() && matrix.suite == 'Registration' }}
+        if: always() && matrix.suite == 'Registration'
         working-directory: ${{ runner.temp }}
         run: |
-          if [ -f compose.yaml ]; then
+          if [[ -f compose.yaml ]]; then
             docker compose down -v
           fi
