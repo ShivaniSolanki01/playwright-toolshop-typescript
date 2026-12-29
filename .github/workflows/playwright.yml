@@ -18,9 +18,14 @@ concurrency:
 
 jobs:
   test:
-    name: UI and API Automation
-    runs-on: ubuntu-latest
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["Typecheck"]' || '["Public", "Registration"]') }}
 
     steps:
       - name: Checkout repository
@@ -41,12 +46,86 @@ jobs:
         run: npm run typecheck
 
       - name: Install Playwright browsers
-        if: github.event_name != 'pull_request'
+        if: matrix.suite != 'Typecheck'
         run: npx playwright install --with-deps chromium firefox webkit
 
-      - name: Run UI and API tests
-        id: tests
-        if: github.event_name != 'pull_request'
+      # Start an isolated application for registration testing
+      - name: Start isolated Toolshop environment
+        if: matrix.suite == 'Registration'
+        working-directory: ${{ runner.temp }}
+        run: |
+          cat > compose.yaml <<'COMPOSE'
+          name: toolshop
+
+          services:
+            mariadb:
+              image: yobasystems/alpine-mariadb:10.6.11
+              environment:
+                MYSQL_ROOT_PASSWORD: root
+                MYSQL_USER: user
+                MYSQL_PASSWORD: root
+                MYSQL_DATABASE: toolshop
+
+              healthcheck:
+                test: ["CMD-SHELL", "mysql -h 127.0.0.1 -uuser -proot toolshop -e 'SELECT 1'"]
+                interval: 3s
+                timeout: 5s
+                retries: 40
+
+            laravel-api:
+              image: testsmith/practice-software-testing-sprint5-api
+              environment:
+                DB_HOST: mariadb
+                DB_PORT: "3306"
+                host: localhost
+
+              depends_on:
+                mariadb:
+                  condition: service_healthy
+
+            web:
+              image: testsmith/practice-software-testing-web
+              ports:
+                - "127.0.0.1:8091:80"
+
+              depends_on:
+                - laravel-api
+
+            angular-ui:
+              image: testsmith/practice-software-testing-sprint5-ui
+              ports:
+                - "127.0.0.1:4200:4200"
+
+              command: bash -c "ng serve --host 0.0.0.0 --port 4200"
+          COMPOSE
+
+          docker compose up -d
+
+          docker compose exec -T laravel-api php artisan migrate --seed --force
+
+          echo "Checking Toolshop API readiness"
+
+          curl -fsS \
+            --retry 30 \
+            --retry-connrefused \
+            --retry-delay 3 \
+            --max-time 10 \
+            http://localhost:8091/products |
+            jq -e '.data | length > 0'
+
+          echo "Checking Toolshop UI readiness"
+
+          curl -fsS \
+            --retry 40 \
+            --retry-connrefused \
+            --retry-delay 3 \
+            --max-time 10 \
+            http://localhost:4200/auth/register \
+            -o /dev/null
+
+      # Execute 40 public UI and API tests
+      - name: Run public UI and API tests
+        if: matrix.suite == 'Public'
         env:
           TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
           TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
@@ -57,21 +136,26 @@ jobs:
             exit 1
           fi
 
-          # Registration is executed locally because Cloudflare
-          # challenges the post-registration redirect on hosted runners.
+          npm test -- --grep-invert 'register\.spec\.ts' --reporter=json --quiet > "$RUNNER_TEMP/playwright.log" 2>&1
 
-          npm test -- \
-            --grep-invert 'register\.spec\.ts' \
-            --reporter=json \
-            --quiet > "$RUNNER_TEMP/playwright.log" 2>&1
+      # Execute four registration tests
+      - name: Run registration tests
+        if: matrix.suite == 'Registration'
+        env:
+          TOOLSHOP_ISOLATED: '1'
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/results.json
+        run: npm test -- tests/register.spec.ts --reporter=json --quiet
 
+      # Generate test results and failure diagnostics
       - name: Generate test execution summary
-        if: "!cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure')"
+        if: ${{ !cancelled() && matrix.suite != 'Typecheck' }}
+        env:
+          EXPECTED: ${{ matrix.suite == 'Registration' && '4' || '40' }}
         run: |
           REPORT="$RUNNER_TEMP/results.json"
 
           if [ ! -s "$REPORT" ]; then
-            echo "Playwright results are unavailable." >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::Test results unavailable. Check the first failed step."
             exit 1
           fi
 
@@ -91,43 +175,60 @@ jobs:
             ' "$REPORT"
 
             echo ""
-            echo "### Execution Scope"
+            echo "## Failed and Flaky Tests"
             echo ""
-            echo "- Chromium regression testing"
-            echo "- Firefox and WebKit smoke testing"
-            echo "- Authentication and product API testing"
-            echo "- Registration tests are executed locally due to Cloudflare challenges on GitHub-hosted runners."
 
             if jq -e '.stats.unexpected + .stats.flaky > 0' "$REPORT" > /dev/null; then
+
+              echo "| Project | Test Name | File | Status |"
+              echo "|---------|-----------|------|--------|"
+
+              jq -r '
+                .. | objects | select(has("specs")) |
+                .specs[] as $spec |
+                $spec.tests[] |
+                select(.status == "unexpected" or .status == "flaky") |
+                "| \(.projectName) | \($spec.title) | \($spec.file):\($spec.line) | \(.status) |"
+              ' "$REPORT"
 
               echo ""
               echo "## Failure Diagnostics"
               echo ""
-              echo "| Project | Test | Status | Location | Action |"
-              echo "|---------|------|--------|----------|--------|"
+              echo "| Project | Test Name | Error Location | Result |"
+              echo "|---------|-----------|----------------|--------|"
 
               jq -r '
-                def action:
-                  gsub("\u001b\\[[0-9;]*m"; "") |
-                  ([scan("toBeAttached|toBeVisible|toBeHidden|toBeEnabled|toBeDisabled|toHaveURL|toHaveValue|toHaveText|toContainText|toHaveCount|toBe\\b|locator\\.click|locator\\.fill|page\\.goto")] | first // "Unknown");
-
-                .. | objects |
-                .specs[]? as $spec |
+                .. | objects | select(has("specs")) |
+                .specs[] as $spec |
                 $spec.tests[] |
                 select(.status == "unexpected" or .status == "flaky") |
-                ([.results[] |
-                  select(.status == "failed" or .status == "timedOut")]
-                  | last) as $r |
-                ($r.error // $r.errors[0] // {}) as $e |
-                ($e.location // $spec) as $loc |
-                "| \(.projectName) | \($spec.title) | \(.status) | \($loc.file | split("/") | last):\($loc.line) | \(($e.message // "") | action) |"
+                .projectName as $project |
+                [.results[] | select(.status == "failed" or .status == "timedOut")] |
+                last |
+                select(. != null) |
+                (.error.location // .errors[0].location // {}) as $location |
+                "| \($project) | \($spec.title) | \(($location.file // $spec.file) | split("/") | last):\($location.line // $spec.line) | \(.status) |"
               ' "$REPORT"
 
             else
-
-              echo ""
-              echo "All selected tests completed without failed or flaky results."
-
+              echo "No failed or flaky tests."
             fi
 
           } >> "$GITHUB_STEP_SUMMARY"
+
+          jq -e --argjson n "$EXPECTED" '
+            .stats |
+            (
+              .expected + .flaky == $n and
+              .unexpected == 0 and
+              .skipped == 0
+            )
+          ' "$REPORT"
+
+      - name: Stop isolated Toolshop environment
+        if: ${{ always() && matrix.suite == 'Registration' }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [ -f compose.yaml ]; then
+            docker compose down -v
+          fi

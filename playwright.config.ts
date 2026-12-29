@@ -1,7 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const uiSettings = {
-    baseURL: 'https://practicesoftwaretesting.com',
+    baseURL: process.env.TOOLSHOP_ISOLATED === '1'
+        ? 'http://localhost:4200'
+        : 'https://practicesoftwaretesting.com',
+
     testIdAttribute: 'data-test',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
