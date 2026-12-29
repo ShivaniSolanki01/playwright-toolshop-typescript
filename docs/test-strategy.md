@@ -1,311 +1,187 @@
-# Test Strategy
+# Test Strategy — Toolshop Automation
 
-## 1. Objective
+| Attribute | Details |
+|---|---|
+| Project | Toolshop E-commerce Automation |
+| Author | Shivani Solanki |
+| Framework | Playwright with TypeScript |
+| CI Platform | GitHub Actions |
+| Version | 1.0 |
+| Last Updated | 29 December 2026 |
 
-Validate the functionality, reliability, data integrity and cross-browser compatibility of the Toolshop e-commerce application through automated UI and REST API testing.
+## 1. Purpose
 
-## 2. Application Under Test
+This strategy defines the automated testing approach for validating critical e-commerce workflows, REST API behaviour and cross-browser compatibility within the Toolshop application.
 
-| Item | Details |
-|------|---------|
-| Application | Practice Software Testing (Toolshop) |
-| Application URL | https://practicesoftwaretesting.com |
-| API Base URL | https://api.practicesoftwaretesting.com |
-| Application Type | E-commerce web application |
-| Automation Tool | Playwright |
-| Programming Language | TypeScript |
-| Browser Engines | Chromium, Firefox and WebKit |
-| Test Environment | Public demo environment |
+The objective is to deliver maintainable, repeatable and risk-based regression coverage with automated feedback through continuous integration.
 
-## 3. Test Scope
+## 2. Scope
 
-### 3.1 UI Testing
+### In Scope
 
-| Module | Coverage | Test Cases |
-|--------|----------|-----------:|
-| Login | Valid, invalid and empty credentials | 3 |
-| Registration | Successful registration and duplicate email validation | 2 |
-| Inventory | Product search and case sensitivity | 4 |
-| Product | Product details verification | 1 |
-| Cart | Quantity updates, product removal and price calculations | 3 |
-| Checkout | Billing validation and end-to-end purchase | 2 |
-| Payment | Payment method selection and validation | 9 |
-| **Total** | | **24** |
+- Customer authentication and registration
+- Product search and product details
+- Shopping cart operations and price calculations
+- Billing address and payment validation
+- End-to-end purchasing and invoice confirmation
+- REST API authentication and product validation
+- Cross-browser smoke testing
+- Continuous integration and failure diagnostics
 
-### 3.2 API Testing
+### Out of Scope
 
-| Module | Coverage | Test Cases |
-|--------|----------|-----------:|
-| Authentication | Valid login, token validation and customer identity | 1 |
-| Authentication | Invalid and missing credentials | 2 |
-| Authentication | Unauthenticated profile access | 1 |
-| Products | Response structure, pagination and data integrity | 1 |
-| Products | Dynamic product retrieval and consistency | 1 |
-| Products | Non-existent product handling | 1 |
-| Products | Successful and unsuccessful product searches | 2 |
-| Products | Ascending price sorting | 1 |
-| **Total** | | **10** |
+- Production payment processing
+- Administrator and mobile application testing
+- Performance and load testing
+- Penetration testing
+- Comprehensive accessibility testing
 
-### 3.3 Overall Coverage
+## 3. Testing Approach
 
-| Testing Area | Unique Test Cases |
-|--------------|------------------:|
-| UI Testing | 24 |
-| API Testing | 10 |
-| **Total** | **34** |
+| Test Type | Objective |
+|---|---|
+| Functional | Verify application behaviour and business rules |
+| Positive | Validate successful customer journeys |
+| Negative | Verify invalid input and error handling |
+| Regression | Identify changes affecting existing functionality |
+| Smoke | Validate critical workflows across browsers |
+| End-to-End | Verify the complete purchase journey |
+| API | Validate responses, authentication and data integrity |
+| Data-Driven | Validate multiple datasets through reusable test logic |
 
-## 4. Testing Approach
+## 4. Risk-Based Prioritisation
 
-| Testing Type | Purpose |
-|--------------|---------|
-| Functional Testing | Verify expected application behaviour |
-| Positive Testing | Validate successful customer journeys |
-| Negative Testing | Verify invalid inputs and error handling |
-| Smoke Testing | Validate critical business functionality |
-| Regression Testing | Identify issues introduced by application changes |
-| End-to-End Testing | Validate the complete purchase journey |
-| Cross-Browser Testing | Verify browser compatibility |
-| API Testing | Validate REST endpoints and response behaviour |
-| Data-Driven Testing | Validate multiple input combinations |
-| Data Integrity Testing | Verify consistency between related API responses |
+Test coverage is prioritised according to business impact and the consequences of failure.
 
-## 5. Cross-Browser Testing Strategy
+| Functional Area | Priority | Key Risk |
+|---|---|---|
+| Authentication and Registration | High | Customers cannot access or create accounts |
+| Shopping Cart | High | Incorrect quantities or pricing |
+| Checkout and Payment | High | Unsuccessful purchases or invalid payment acceptance |
+| API Authentication | High | Incorrect access to customer information |
+| Product Search and Details | Medium | Customers cannot locate or verify products |
+| Product API | Medium | Inconsistent catalogue information |
 
-A risk-based approach prioritises critical customer journeys across multiple browser engines while managing execution time.
+## 5. Test Coverage
 
-### Browser Execution Matrix
+The framework contains 24 UI scenarios and 10 API scenarios.
 
-| Browser Engine | Suite | Executions |
-|----------------|-------|-----------:|
-| Chromium | Full Regression | 24 |
-| Firefox | Smoke | 5 |
-| WebKit | Smoke | 5 |
-| **Total** | | **34** |
+| Test Project | Coverage | Executions |
+|---|---|---:|
+| Chromium | Full UI regression | 24 |
+| Firefox | Critical smoke scenarios | 5 |
+| WebKit | Critical smoke scenarios | 5 |
+| REST API | Authentication and products | 10 |
+| **Total** | | **44** |
 
-### Smoke Test Selection
+### Cross-Browser Strategy
 
-| Scenario | Business Risk | Priority |
-|----------|---------------|----------|
-| Successful login | Customers cannot access their accounts | High |
-| Customer registration | New customers cannot create accounts | High |
-| Product search | Customers cannot locate products | High |
-| Shopping cart | Customers cannot add or update products | High |
-| End-to-end purchase | Customers cannot complete purchases | Critical |
+Five business-critical scenarios are tagged with `@smoke` and executed across Chromium, Firefox and WebKit.
 
-Smoke tests are identified using the `@smoke` tag and executed through Playwright project-level filtering.
+- Successful login
+- Successful customer registration
+- Product search
+- Shopping cart quantity update
+- Cash on Delivery purchase
 
-## 6. API Testing Strategy
+### Payment Strategy
 
-API testing validates backend functionality independently of the user interface using Playwright's APIRequestContext.
+Cash on Delivery receives complete end-to-end coverage through order confirmation and invoice generation.
 
-### Authentication Validation
+Credit Card, Bank Transfer, Gift Card and Buy Now Pay Later receive targeted business rule and validation coverage, including four data-driven instalment scenarios.
 
-- Verify successful authentication using valid credentials.
-- Validate the access token, token type and expiry.
-- Retrieve the authenticated customer profile using a bearer token.
-- Verify that the returned customer identity matches the authenticated account.
-- Validate rejection of invalid and missing credentials.
-- Verify that unauthenticated requests cannot retrieve customer profile information.
+### API Strategy
 
-### Product Validation
+API testing covers HTTP status codes, response validation, access token extraction, authenticated request chaining, dynamic product IDs, data consistency, search behaviour and price sorting.
 
-- Validate HTTP status codes and JSON response structures.
-- Verify pagination metadata.
-- Validate product identifiers, names and prices.
-- Check for duplicate product IDs within the returned page.
-- Retrieve product details using dynamically obtained IDs.
-- Verify consistency between product list and detail responses.
-- Validate error handling for non-existent products.
-- Verify product search and empty search results.
-- Validate ascending price sorting.
+## 6. Automation Design
 
-### HTTP Response Validation
+- **Page Object Model** centralises locators and reusable application interactions.
+- **Custom fixtures** manage common checkout and payment preconditions.
+- **Data-driven testing** reduces repeated test logic.
+- **Browser context isolation** provides a fresh browser session for each UI test.
+- **Web-first assertions** synchronise test execution with application behaviour.
 
-| Status Code | Expected Behaviour |
-|-------------|--------------------|
-| 200 OK | Successful request |
-| 401 Unauthorized | Invalid or missing authentication |
-| 404 Not Found | Requested product does not exist |
+Each test job uses one worker to reduce concurrent interaction with shared test data.
 
-API assertions are based on the documented API contract and verified application behaviour.
+## 7. Test Environment and Data Management
 
-## 7. Automation Framework
+| Environment | Purpose |
+|---|---|
+| Public Toolshop | Local execution and 40 public CI executions |
+| Isolated Docker environment | Four CI registration executions |
+| GitHub-hosted Ubuntu runners | Automated CI execution |
 
-The automation framework follows these design principles:
+Test credentials are managed through local environment variables and GitHub Actions Secrets.
 
-- Page Object Model for reusable UI interactions.
-- Custom fixtures for shared test preconditions.
-- Centralised test data management.
-- Dynamic registration data generation.
-- Environment variables for authentication credentials.
-- Parameterised tests for payment instalments.
-- Web-first assertions and automatic waiting.
-- Fresh browser contexts for individual UI tests.
-- Independent API request contexts for API tests.
-- Reusable API request functions.
-- TypeScript interfaces and runtime response validation.
+Customer registration uses dynamically generated test data. Billing and payment datasets are maintained separately from test logic.
 
-## 8. Test Data Management
+Browser isolation does not reset shared backend data. Checkout scenarios therefore verify the expected saved customer profile before entering billing details.
 
-- Authentication credentials are stored in local environment variables.
-- GitHub Actions Secrets provide credentials during CI execution.
-- Registration tests generate unique customer email addresses.
-- Billing and payment data are maintained separately from test scripts.
-- Payment validation uses synthetic test data.
-- Product identifiers are retrieved dynamically from API responses.
-- Authentication tokens are generated during test execution.
-- Sensitive credentials and authentication tokens are excluded from application-level console logging.
+## 8. Continuous Integration Strategy
 
-Browser and API request contexts are isolated between tests. Server-side customer data remains shared within the demo environment.
+GitHub Actions executes two independent test jobs on pushes to `main` and manual workflow dispatches.
 
-## 9. Test Execution
-
-Tests run sequentially using a single worker to reduce concurrent interactions with the shared demo environment.
-
-### Execution Matrix
-
-| Test Suite | Executions |
-|------------|-----------:|
-| Chromium Regression | 24 |
-| Firefox Smoke | 5 |
-| WebKit Smoke | 5 |
-| Authentication API | 4 |
-| Products API | 6 |
+| Job | Executions |
+|---|---:|
+| Public UI and API testing | 40 |
+| Isolated registration testing | 4 |
 | **Total** | **44** |
 
-### Complete UI and API Execution
+Pull requests trigger dependency installation and TypeScript validation.
 
-```bash
-npx playwright test
-```
+### Isolated Registration Environment
 
-### Cross-Browser UI Execution
+Playwright trace analysis identified a Cloudflare challenge following successful customer registration on GitHub-hosted runners.
 
-```bash
-npx playwright test --project=ui --project=firefox --project=webkit
-```
+An isolated Toolshop deployment was introduced to preserve registration assertions and maintain complete scenario execution.
 
-### API Execution
+Docker Compose provisions the Angular frontend, Laravel API, web server and MariaDB database.
 
-```bash
-npx playwright test --project=api
-```
+QEMU provides ARM64 web server compatibility on AMD64 GitHub runners.
 
-### Smoke Testing
+The workflow includes database initialisation, service readiness checks, container diagnostics and automated cleanup.
 
-```bash
-npx playwright test --project=ui --project=firefox --project=webkit --grep "@smoke"
-```
-
-### Repeat Execution for Stability Testing
-
-```bash
-npx playwright test --project=api --repeat-each=3
-```
-
-### TypeScript Validation
-
-```bash
-npx tsc --noEmit
-```
-
-## 10. Continuous Integration
-
-GitHub Actions is configured to support automated test execution.
-
-| Trigger | Validation |
-|---------|------------|
-| Push to main | TypeScript checks, UI and API tests |
-| Pull request | TypeScript checks |
-| Manual execution | TypeScript checks, UI and API tests |
-
-Failed tests are retried up to two times in CI to support investigation of intermittent failures.
-
-Local execution uses no automatic retries.
-
-Tests passing only after a retry are reviewed for potential instability.
-
-## 11. Test Evidence and Reporting
-
-The following evidence supports test investigation:
-
-- Consolidated HTML execution reports
-- Screenshots of failed UI tests
-- Video recordings of failed UI tests
-- Playwright traces for failed UI tests
-- API assertion failures
-- Error messages and execution logs
-- Browser-specific execution results
-
-HTML reports can be viewed using:
-
-```bash
-npx playwright show-report
-```
-
-Test evidence should be reviewed for sensitive information before being shared publicly.
-
-## 12. Defect Management
-
-Failed tests are investigated using execution reports, screenshots, videos, traces and API responses.
-
-Failures are classified into the following categories:
-
-- Application defects
-- Automation script issues
-- Test data issues
-- Environment or network issues
-- Browser compatibility issues
-- API contract discrepancies
-
-Confirmed application defects should include:
-
-- Defect summary
-- Steps to reproduce
-- Expected result
-- Actual result
-- Browser or API endpoint details
-- Severity and priority
-- Supporting evidence
-
-## 13. Entry and Exit Criteria
+## 9. Execution Criteria
 
 ### Entry Criteria
 
-- Application and API endpoints are accessible.
-- Required dependencies and browsers are installed.
-- Test credentials are configured.
-- Required test data is available.
 - TypeScript compilation succeeds.
+- Required dependencies and browsers are installed.
+- Application environments are accessible.
+- Required credentials and test data are available.
+- Isolated environment readiness checks succeed.
 
 ### Exit Criteria
 
-- All planned test executions have been completed.
-- Critical customer journeys pass across configured browser engines.
-- API responses satisfy the defined validation criteria.
-- Test failures and intermittent results have been investigated.
-- No unresolved critical defects remain within the tested scope.
-- Test execution reports are available for review.
+- All 44 configured test executions are accounted for.
+- No unexpected failures remain.
+- No tests are skipped.
+- Flaky results are reviewed and investigated.
+- Critical customer journeys complete successfully.
 
-## 14. Risks and Mitigation
+The preferred quality target is 44 passed, zero failed, zero flaky and zero skipped.
 
-| Risk | Mitigation |
-|------|------------|
-| Shared demo environment | Sequential test execution |
-| Duplicate registration data | Dynamic email generation |
-| Delayed application responses | Web-first assertions and automatic waiting |
-| Saved profile overwriting billing details | Wait for the saved profile before entering billing information |
-| Browser-specific behaviour | Cross-browser smoke testing |
-| Credential exposure | Environment variables and GitHub Actions Secrets |
-| Changing product identifiers | Dynamic API request chaining |
-| Inconsistent API responses | Runtime response and data integrity validation |
-| Intermittent test failures | Repeat execution and trace investigation |
+## 10. Reporting and Failure Management
 
-## 15. Out of Scope
+Local execution provides HTML reports, screenshots, videos and Playwright traces.
 
-- Performance and load testing
-- Penetration testing
-- Native mobile application testing
-- Real payment transactions
-- Exhaustive browser and operating system combinations
-- Full API endpoint coverage
+GitHub Actions generates execution summaries, failed and flaky test details, error locations and container diagnostics.
+
+Failures are investigated and classified according to their root cause:
+
+- Application defects
+- Automation issues
+- Test data inconsistencies
+- Environment and infrastructure failures
+- External dependencies
+
+CI allows up to two retries per failed test and reports recovered executions separately as flaky.
+
+## 11. Known Limitations
+
+- Public application availability and shared data may affect execution stability.
+- Firefox and WebKit receive targeted smoke coverage.
+- Isolated registration testing validates a separate application deployment in CI.
+- Container image updates may introduce differences from the public application.
+- Complete payment processing is validated through Cash on Delivery only.
